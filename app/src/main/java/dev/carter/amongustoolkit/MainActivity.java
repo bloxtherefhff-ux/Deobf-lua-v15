@@ -3,7 +3,6 @@ package dev.carter.amongustoolkit;
 import android.app.Activity;
 import android.app.AlertDialog;
 import android.content.Intent;
-import android.content.SharedPreferences;
 import android.os.Bundle;
 import android.graphics.Color;
 import android.graphics.Typeface;
@@ -12,22 +11,18 @@ import android.view.Gravity;
 import android.view.View;
 import android.widget.*;
 import java.util.ArrayList;
-import java.util.Collections;
-import java.util.HashSet;
-import java.util.Set;
+import java.util.Random;
 
 public class MainActivity extends Activity {
     private static final String GAME_PACKAGE = "com.innersloth.spacemafia";
-    private static final String PREFS = "cosmetic_tracker";
-    private static final String ITEMS_KEY = "items";
-    private static final String OWNED_KEY = "owned";
 
     private TextView result;
     private TextView preview;
     private TextView selectedLabel;
-    private LinearLayout collectionRows;
+    private LinearLayout catalogRows;
     private View[] swatches;
     private int selectedIndex = 0;
+    private String activeCategory = "All";
 
     private final int bg = 0xff0a0a0e;
     private final int panel = 0xff191116;
@@ -39,8 +34,15 @@ public class MainActivity extends Activity {
     private final String[] colorNames = {
         "Red", "Blue", "Green", "Yellow", "Purple", "White"
     };
-    private final String[] categories = {
-        "Hat", "Skin", "Pet", "Visor", "Nameplate", "Other"
+
+    // Bundled sample labels for local preview only; these do not represent
+    // an account inventory and are not written into the game.
+    private final String[][] catalog = {
+        {"Hats", "Beanie", "Top Hat", "Cap", "Party Hat", "Crown", "Flower", "Chef Hat", "Paper Hat", "Wizard Hat"},
+        {"Skins", "Astronaut Suit", "Winter Coat", "Lab Coat", "Uniform", "Tuxedo", "Raincoat", "Jacket", " overalls"},
+        {"Pets", "Mini Crewmate", "Robot Pet", "Dog Pet", "Hamster Pet", "Alien Pet"},
+        {"Visors", "Clear Visor", "Dark Visor", "Tinted Visor", "Reflective Visor"},
+        {"Nameplates", "Classic Plate", "Neon Plate", "Space Plate", "Crew Plate"}
     };
 
     @Override
@@ -57,19 +59,16 @@ public class MainActivity extends Activity {
         scroll.addView(root);
 
         addText(root, "AMONGUS TOOLKIT", 25, accent, true);
-        addText(root, "GAME LAUNCHER • ROOT DIAGNOSTICS • COLLECTION TRACKER",
+        addText(root, "GAME LAUNCHER • ROOT DIAGNOSTICS • COSMETIC PREVIEW",
                 11, 0xffaaaaaa, false);
 
-        addCard(root, "AMONG US CONNECTION",
-                "Detect and launch the official Among Us app on this device.",
+        addCard(root, "AMONG US", "Open the official game installed on this device.",
                 "OPEN AMONG US", v -> launchAmongUs());
-
         addCard(root, "ROOT DIAGNOSTICS",
                 "Read-only root access and KernelSU path check.",
                 "CHECK ROOT", v -> show(RootDiagnostics.check()));
 
         addText(root, "CREWMATE COLOR PREVIEW", 17, Color.WHITE, true);
-
         LinearLayout previewBox = new LinearLayout(this);
         previewBox.setGravity(Gravity.CENTER);
         previewBox.setOrientation(LinearLayout.VERTICAL);
@@ -83,23 +82,19 @@ public class MainActivity extends Activity {
         preview.setGravity(Gravity.CENTER);
         previewBox.addView(preview, new LinearLayout.LayoutParams(-1, dp(112)));
 
-        selectedLabel = addText(previewBox, "Selected color: Red", 15,
-                Color.WHITE, true);
+        selectedLabel = addText(previewBox, "Selected color: Red",
+                15, Color.WHITE, true);
         selectedLabel.setGravity(Gravity.CENTER);
 
-        addText(root, "TAP A COLOR TO SWITCH THE PREVIEW", 12,
-                0xffbbbbbb, true);
-
+        addText(root, "TAP A COLOR", 12, 0xffbbbbbb, true);
         LinearLayout colors = new LinearLayout(this);
         colors.setOrientation(LinearLayout.HORIZONTAL);
         swatches = new View[palette.length];
-
         for (int i = 0; i < palette.length; i++) {
             final int index = i;
             View swatch = new View(this);
             swatches[i] = swatch;
-            LinearLayout.LayoutParams p =
-                    new LinearLayout.LayoutParams(0, dp(48), 1);
+            LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(0, dp(48), 1);
             p.setMargins(dp(3), dp(8), dp(3), dp(8));
             colors.addView(swatch, p);
             swatch.setOnClickListener(v -> selectColor(index));
@@ -107,25 +102,44 @@ public class MainActivity extends Activity {
         root.addView(colors);
         selectColor(0);
 
-        addText(root, "MY COSMETIC COLLECTION", 17, Color.WHITE, true);
+        addText(root, "COSMETIC CATALOG", 19, Color.WHITE, true);
         addText(root,
-                "Add cosmetics you own and mark them below. This is a private tracker; it does not unlock or equip items in Among Us.",
+                "Tap any preset to preview it here. PREVIEW ALL opens the full built-in sample list. These are local previews only; they do not unlock, grant, or equip items in your Among Us account.",
                 12, 0xffbbbbbb, false);
 
-        collectionRows = new LinearLayout(this);
-        collectionRows.setOrientation(LinearLayout.VERTICAL);
-        root.addView(collectionRows, params());
+        Button allButton = makeButton("PREVIEW ALL COSMETICS");
+        allButton.setOnClickListener(v -> showAllCatalog());
+        root.addView(allButton, params());
 
-        Button addButton = new Button(this);
-        addButton.setText("ADD COSMETIC");
-        addButton.setTextColor(Color.WHITE);
-        addButton.setBackgroundTintList(
-                android.content.res.ColorStateList.valueOf(0xff8f2034));
-        addButton.setOnClickListener(v -> showAddCosmeticDialog());
-        root.addView(addButton, params());
+        Button randomButton = makeButton("RANDOM COSMETIC");
+        randomButton.setOnClickListener(v -> previewRandom());
+        root.addView(randomButton, params());
+
+        LinearLayout filters = new LinearLayout(this);
+        filters.setOrientation(LinearLayout.HORIZONTAL);
+        filters.setGravity(Gravity.CENTER);
+        filters.setPadding(0, dp(8), 0, dp(8));
+        String[] filtersList = {"All", "Hats", "Skins", "Pets", "Visors", "Nameplates"};
+        for (String category : filtersList) {
+            Button filter = new Button(this);
+            filter.setText(category);
+            filter.setTextSize(10);
+            filter.setMinWidth(0);
+            filter.setPadding(dp(5), 0, dp(5), 0);
+            filter.setOnClickListener(v -> {
+                activeCategory = category;
+                renderCatalog();
+            });
+            filters.addView(filter, new LinearLayout.LayoutParams(0, dp(44), 1));
+        }
+        root.addView(filters);
+
+        catalogRows = new LinearLayout(this);
+        catalogRows.setOrientation(LinearLayout.VERTICAL);
+        root.addView(catalogRows, params());
+        renderCatalog();
 
         result = addText(root, "STATUS: READY", 13, 0xffcccccc, false);
-        renderCollection();
         setContentView(scroll);
     }
 
@@ -133,130 +147,77 @@ public class MainActivity extends Activity {
         try {
             Intent launch = getPackageManager().getLaunchIntentForPackage(GAME_PACKAGE);
             if (launch == null) {
-                show("Among Us is not installed or has no launch activity. Install/update it from its official store.");
+                show("Among Us is not installed or has no launch activity.");
                 return;
             }
-            show("Launching Among Us...");
             startActivity(launch);
+            show("Launching the official Among Us app.");
         } catch (Exception e) {
             show("Could not open Among Us: " + e.getClass().getSimpleName());
         }
     }
 
-    private void showAddCosmeticDialog() {
-        LinearLayout form = new LinearLayout(this);
-        form.setOrientation(LinearLayout.VERTICAL);
-        form.setPadding(dp(20), dp(8), dp(20), 0);
+    private void renderCatalog() {
+        if (catalogRows == null) return;
+        catalogRows.removeAllViews();
+        for (String[] group : catalog) {
+            if (!activeCategory.equals("All") && !activeCategory.equals(group[0])) continue;
+            TextView heading = addText(catalogRows, group[0].toUpperCase(),
+                    14, accent, true);
+            heading.setPadding(0, dp(10), 0, dp(2));
+            for (int i = 1; i < group.length; i++) {
+                final String item = group[i].trim();
+                if (item.isEmpty()) continue;
+                Button button = makeButton("PREVIEW  •  " + item);
+                button.setGravity(Gravity.CENTER_VERTICAL);
+                button.setOnClickListener(v -> previewItem(group[0], item));
+                catalogRows.addView(button, params());
+            }
+        }
+    }
 
-        Spinner categorySpinner = new Spinner(this);
-        ArrayAdapter<String> adapter = new ArrayAdapter<>(
-                this, android.R.layout.simple_spinner_item, categories);
-        adapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
-        categorySpinner.setAdapter(adapter);
-        form.addView(categorySpinner, params());
+    private ArrayList<String[]> allItems() {
+        ArrayList<String[]> items = new ArrayList<>();
+        for (String[] group : catalog) {
+            for (int i = 1; i < group.length; i++) {
+                String item = group[i].trim();
+                if (!item.isEmpty()) items.add(new String[]{group[0], item});
+            }
+        }
+        return items;
+    }
 
-        EditText nameInput = new EditText(this);
-        nameInput.setSingleLine(true);
-        nameInput.setHint("Cosmetic name");
-        form.addView(nameInput, params());
-
+    private void showAllCatalog() {
+        ArrayList<String[]> items = allItems();
+        String[] labels = new String[items.size()];
+        for (int i = 0; i < items.size(); i++) {
+            labels[i] = items.get(i)[0] + " — " + items.get(i)[1];
+        }
         new AlertDialog.Builder(this)
-                .setTitle("Add to collection")
-                .setView(form)
-                .setNegativeButton("CANCEL", null)
-                .setPositiveButton("ADD", (dialog, which) -> {
-                    String name = nameInput.getText().toString().trim();
-                    if (name.isEmpty()) {
-                        show("Enter a cosmetic name first.");
-                        return;
-                    }
-                    String item = categories[categorySpinner.getSelectedItemPosition()]
-                            + " — " + name;
-                    Set<String> items = readSet(ITEMS_KEY);
-                    items.add(item);
-                    writeSet(ITEMS_KEY, items);
-                    renderCollection();
-                    show("Added " + item + " to your local tracker.");
-                })
+                .setTitle("Cosmetic preview catalog")
+                .setItems(labels, (dialog, which) ->
+                        previewItem(items.get(which)[0], items.get(which)[1]))
+                .setNegativeButton("CLOSE", null)
                 .show();
     }
 
-    private void renderCollection() {
-        if (collectionRows == null) return;
-        collectionRows.removeAllViews();
-
-        ArrayList<String> items = new ArrayList<>(readSet(ITEMS_KEY));
-        Collections.sort(items, String.CASE_INSENSITIVE_ORDER);
-
-        if (items.isEmpty()) {
-            TextView empty = addText(collectionRows, "No cosmetics added yet.",
-                    13, 0xff999999, false);
-            empty.setPadding(0, dp(10), 0, dp(10));
-            return;
-        }
-
-        Set<String> owned = readSet(OWNED_KEY);
-        for (String item : items) {
-            LinearLayout row = new LinearLayout(this);
-            row.setOrientation(LinearLayout.HORIZONTAL);
-            row.setGravity(Gravity.CENTER_VERTICAL);
-            row.setPadding(dp(8), dp(4), dp(4), dp(4));
-            row.setBackgroundColor(panel);
-            LinearLayout.LayoutParams rp = params();
-            rp.bottomMargin = dp(6);
-            collectionRows.addView(row, rp);
-
-            CheckBox check = new CheckBox(this);
-            check.setText(item);
-            check.setTextColor(Color.WHITE);
-            check.setTextSize(13);
-            check.setMaxWidth(dp(230));
-            check.setButtonTintList(android.content.res.ColorStateList.valueOf(accent));
-            check.setChecked(owned.contains(item));
-            row.addView(check, new LinearLayout.LayoutParams(0, -2, 1));
-
-            check.setOnCheckedChangeListener((button, checked) -> {
-                Set<String> updated = readSet(OWNED_KEY);
-                if (checked) updated.add(item);
-                else updated.remove(item);
-                writeSet(OWNED_KEY, updated);
-                show((checked ? "Marked owned: " : "Marked not owned: ") + item);
-            });
-
-            Button remove = new Button(this);
-            remove.setText("×");
-            remove.setTextSize(18);
-            remove.setMinWidth(dp(44));
-            remove.setOnClickListener(v -> {
-                Set<String> all = readSet(ITEMS_KEY);
-                all.remove(item);
-                writeSet(ITEMS_KEY, all);
-                Set<String> ownedItems = readSet(OWNED_KEY);
-                ownedItems.remove(item);
-                writeSet(OWNED_KEY, ownedItems);
-                renderCollection();
-                show("Removed item from local tracker.");
-            });
-            row.addView(remove, new LinearLayout.LayoutParams(dp(52), dp(48)));
-        }
+    private void previewRandom() {
+        ArrayList<String[]> items = allItems();
+        if (items.isEmpty()) return;
+        String[] item = items.get(new Random().nextInt(items.size()));
+        previewItem(item[0], item[1]);
     }
 
-    private Set<String> readSet(String key) {
-        SharedPreferences prefs = getSharedPreferences(PREFS, MODE_PRIVATE);
-        Set<String> value = prefs.getStringSet(key, null);
-        return value == null ? new HashSet<>() : new HashSet<>(value);
-    }
-
-    private void writeSet(String key, Set<String> value) {
-        getSharedPreferences(PREFS, MODE_PRIVATE)
-                .edit().putStringSet(key, new HashSet<>(value)).apply();
+    private void previewItem(String category, String name) {
+        selectedLabel.setText(category + ": " + name);
+        preview.setText("●");
+        show("Previewing " + name + " (" + category + "). Local preview only.");
     }
 
     private void selectColor(int index) {
         selectedIndex = index;
         preview.setTextColor(palette[index]);
         selectedLabel.setText("Selected color: " + colorNames[index]);
-
         for (int i = 0; i < swatches.length; i++) {
             GradientDrawable shape = new GradientDrawable();
             shape.setColor(palette[i]);
@@ -266,8 +227,16 @@ public class MainActivity extends Activity {
             swatches[i].setBackground(shape);
             swatches[i].setContentDescription(colorNames[i]);
         }
-        show("Preview color changed to " + colorNames[index]
-                + ". This is a local preview only.");
+        show("Preview color changed to " + colorNames[index] + ".");
+    }
+
+    private Button makeButton(String label) {
+        Button button = new Button(this);
+        button.setText(label);
+        button.setTextColor(Color.WHITE);
+        button.setBackgroundTintList(
+                android.content.res.ColorStateList.valueOf(0xff8f2034));
+        return button;
     }
 
     private void addCard(LinearLayout root, String title, String desc,
@@ -279,15 +248,9 @@ public class MainActivity extends Activity {
         LinearLayout.LayoutParams bp = params();
         bp.setMargins(0, dp(16), 0, 0);
         root.addView(box, bp);
-
         addText(box, title, 16, accent, true);
         addText(box, desc, 13, 0xffcccccc, false);
-
-        Button button = new Button(this);
-        button.setText(label);
-        button.setTextColor(Color.WHITE);
-        button.setBackgroundTintList(
-                android.content.res.ColorStateList.valueOf(0xff8f2034));
+        Button button = makeButton(label);
         button.setOnClickListener(click);
         box.addView(button);
     }
